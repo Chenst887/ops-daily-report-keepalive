@@ -29,8 +29,14 @@ jobs:
           SHARECODE: ${{ secrets.OPS_SHARECODE }}
         run: |
           set -u
-          url="https://ops-daily-report-94313.app.workbuddy.host/api/health?sharecode=${SHARECODE}"
-          body="$(curl -sS --max-time 20 "$url")" || { echo "请求失败"; exit 1; }
-          echo "health response: ${body}"
-          echo "${body}" | grep -q '"ok"[[:space:]]*:[[:space:]]*true' || { echo "服务未就绪"; exit 1; }
+          host="ops-daily-report-94313.app.workbuddy.host"
+          url="https://${host}/api/health?sharecode=${SHARECODE}"
+          echo "=== DNS 解析 ==="
+          getent hosts "$host" || echo "DNS 解析失败"
+          echo "=== 请求（含 HTTP 码诊断）==="
+          body="$(curl -sS --max-time 25 -w '\n__HTTP_CODE__%{http_code}' "$url" 2>&1)" || { echo "curl 失败: ${body}"; exit 1; }
+          echo "raw: ${body}"
+          http_code="$(printf '%s' "$body" | grep -o '__HTTP_CODE__[0-9]*' | tail -1 | cut -d_ -f4)"
+          echo "HTTP_CODE=${http_code:-unknown}"
+          echo "${body}" | grep -q '"ok"[[:space:]]*:[[:space:]]*true' || { echo "服务未就绪（HTTP ${http_code:-?}，境外 runner 可能无法访问该托管域名）"; exit 1; }
           echo "保活成功"
