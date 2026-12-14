@@ -1,0 +1,36 @@
+name: 运维日报服务保活
+
+# 安全提示：本仓库只放保活 workflow，严禁放入 ops-daily-report/data/webhook-url.txt
+# 或其它任何密钥文件；sharecode 仅通过仓库 Secrets 注入。
+
+# 按需唤醒的托管服务夜间会休眠，导致 9 点档日报推送链失效。
+# 本工作流每 5 分钟发一个 health GET，把服务唤醒并保持热状态。
+# 注意：GitHub Actions 定时执行在高峰期可能延迟数分钟，无法保证严格准点；
+# 项目内 WorkBuddy 的「整点保活」「8:50 早间唤醒」两个任务作冗余兜底。
+
+on:
+  schedule:
+    # GitHub cron 为 UTC。北京时间 = UTC+8，此表达式即北京时间每 5 分钟。
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# 避免上一次未跑完时堆积并发；不取消正在运行的实例。
+concurrency:
+  group: ops-daily-report-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 唤醒服务并核对健康状态
+        env:
+          SHARECODE: ${{ secrets.OPS_SHARECODE }}
+        run: |
+          set -u
+          url="https://ops-daily-report-94313.app.workbuddy.host/api/health?sharecode=${SHARECODE}"
+          body="$(curl -sS --max-time 20 "$url")" || { echo "请求失败"; exit 1; }
+          echo "health response: ${body}"
+          echo "${body}" | grep -q '"ok"[[:space:]]*:[[:space:]]*true' || { echo "服务未就绪"; exit 1; }
+          echo "保活成功"
